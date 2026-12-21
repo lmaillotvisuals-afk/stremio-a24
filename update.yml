@@ -1,0 +1,32 @@
+name: Mise à jour liste A24
+
+on:
+  schedule:
+    - cron: "17 4 * * *"   # tous les jours vers 5h17 (Paris)
+  workflow_dispatch:        # bouton « Run workflow » pour lancer à la main
+  push:
+    branches: [main]
+    paths: [generate.py]
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Générer les catalogues
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: python generate.py
+      - name: Publier (commit dans docs/)
+        run: |
+          git config user.name "a24-bot"
+          git config user.email "a24-bot@users.noreply.github.com"
+          git add docs
+          git diff --cached --quiet || git commit -m "MAJ A24 $(date -u +%F)"
+          git push
