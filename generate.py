@@ -33,9 +33,18 @@ def tmdb(path, **params):
 
 def find_a24_id():
     # Cherche l'ID au lieu de le coder en dur : plus fiable
+    # TMDB contient plusieurs sociétés nommées « A24 » (doublons quasi vides) :
+    # on garde celle qui a le plus de films.
+    forced = os.environ.get("A24_COMPANY_ID", "").strip()
+    if forced:
+        return int(forced)
     res = tmdb("/search/company", query="A24")["results"]
-    exact = [c for c in res if c["name"].strip().lower() == "a24"]
-    return (exact or res)[0]["id"]
+    candidates = [c for c in res if c["name"].strip().lower() == "a24"] or res[:5]
+    def count(c):
+        n = tmdb("/discover/movie", with_companies=c["id"])["total_results"]
+        print(f"  candidat {c['id']} ({c['name']}) : {n} films")
+        return n
+    return max(candidates, key=count)["id"]
 
 
 def all_films(company):
