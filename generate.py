@@ -78,6 +78,30 @@ def details(f):
     }
 
 
+WIKIDATA_A24 = "Q16248298"  # fiche Wikidata de la société A24
+
+
+def wikidata_imdb_ids():
+    """Films produits OU distribués par A24 (TMDB ne connaît que les producteurs)."""
+    q = ("SELECT DISTINCT ?imdb WHERE { ?f wdt:P750|wdt:P272 wd:%s ; wdt:P345 ?imdb ; "
+         "wdt:P31/wdt:P279* wd:Q11424 . FILTER(STRSTARTS(?imdb, \"tt\")) }" % WIKIDATA_A24)
+    url = "https://query.wikidata.org/sparql?" + urllib.parse.urlencode({"query": q})
+    req = urllib.request.Request(url, headers={
+        "Accept": "application/sparql-results+json",
+        "User-Agent": "stremio-a24-addon/1.1 (github.com)"})
+    try:
+        with urllib.request.urlopen(req, timeout=90) as r:
+            return {b["imdb"]["value"] for b in json.load(r)["results"]["bindings"]}
+    except Exception as e:  # Wikidata en panne : on garde au moins TMDB
+        print(f"  Wikidata indisponible ({e}), TMDB seul")
+        return set()
+
+
+def from_imdb(imdb):
+    res = tmdb(f"/find/{imdb}", external_source="imdb_id").get("movie_results") or []
+    return details(res[0]) if res else None
+
+
 def write(path, obj):
     path = os.path.join(OUT, path)
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
@@ -103,6 +127,10 @@ def main():
     raw = {f["id"]: f for f in all_films(company)}.values()
     with ThreadPoolExecutor(8) as ex:
         metas = [m for m in ex.map(details, raw) if m]
+        known = {m["id"] for m in metas}
+        extra_ids = wikidata_imdb_ids() - known
+        print(f"TMDB : {len(metas)} films, Wikidata ajoute {len(extra_ids)} films distribués")
+        metas += [m for m in ex.map(from_imdb, sorted(extra_ids)) if m]
     seen, uniq = set(), []
     for m in metas:                       # dédoublonnage par ID IMDb
         if m["id"] not in seen:
@@ -135,7 +163,7 @@ def main():
         "behaviorHints": {"configurable": False},
     })
     open(os.path.join(OUT, ".nojekyll"), "w").close()  # GitHub Pages : servir les fichiers tels quels
-    print(f"OK: {len(released)} released, {len(upcoming)} upcoming, {len(uniq)} total")
+    print(f"OK : {len(released)} sortis, {len(upcoming)} à venir, {len(uniq)} au total")
 
 
 if __name__ == "__main__":
